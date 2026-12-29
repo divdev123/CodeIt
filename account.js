@@ -1,12 +1,13 @@
 // Optional sign-in. Keeps progress in Supabase so it follows the learner to any device.
 // Uses: S, get, merge, store, render, push, ref, ready, place, sync, toast, esc, me, touched (app.js)
 {
-  const { url, key, providers } = CODEIT, SES = 'codeit-session', VER = 'codeit-verifier', OWN = 'codeit-owner';
+  const { url, key } = CODEIT, SES = 'codeit-session', VER = 'codeit-verifier', OWN = 'codeit-owner';
   const NAMES = { github: 'GitHub', google: 'Google' };
   const box = {
     get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
     set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} }
   };
+  let providers = []; // the ones switched on in Supabase right now
   let ses = null, last = 0, pulling = null;
 
   const call = async (path, o = {}) => {
@@ -115,11 +116,20 @@
     else if (a === 'gone') { b.disabled = true; remove(); }
   });
 
+  // Sign-in shows only when at least one provider is really switched on, so nobody meets a dead button.
+  async function start() {
+    if (!providers.length) {
+      try { const on = (await call('/auth/v1/settings')).external || {}; providers = CODEIT.providers.filter(p => on[p]); } catch {}
+    }
+    if (!providers.length && !ses) return;
+    draw();
+    return pull();
+  }
   if (url) {
-    new MutationObserver(card).observe($('#app'), { childList: true });
-    addEventListener('online', pull);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 3e4) pull(); });
+    new MutationObserver(() => { if (providers.length || ses) card(); }).observe($('#app'), { childList: true });
+    addEventListener('online', start);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 3e4) start(); });
     ses = box.get(SES);
-    draw(); finish().then(() => { draw(); return pull(); });
+    finish().then(start);
   }
 }
