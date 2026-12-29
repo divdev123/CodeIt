@@ -7,6 +7,7 @@
     get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
     set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} }
   };
+  let mail = false, asked = null; // email sign-in on; the address a code was sent to
   let providers = []; // the ones switched on in Supabase right now
   let ses = null, last = 0, pulling = null;
 
@@ -52,6 +53,23 @@
     catch { toast('Sign-in did not finish. Please try again.'); }
   }
 
+  // Email: we send a short code. No password to remember, and it works inside the installed app.
+  const words = e => e.status === 429 ? 'Too many tries. Wait a minute, then try again.' : !e.status ? 'You seem to be offline. Check your connection.' : '';
+  async function sendCode(email) {
+    await call('/auth/v1/otp', { method: 'POST', body: JSON.stringify({ email, create_user: true }) });
+    asked = { email, at: Date.now() };
+  }
+  async function useCode(token) {
+    keep(await call('/auth/v1/verify', { method: 'POST', body: JSON.stringify({ type: 'email', email: asked.email, token }) }));
+    asked = null; $('#acct').close(); toast('Signed in. Your progress now follows you.'); draw(); pull();
+  }
+  document.addEventListener('submit', async e => {
+    const f = e.target; if (f.id !== 'mailf' && f.id !== 'codef') return;
+    e.preventDefault(); const b = f.querySelector('button'), m = f.querySelector('.merr'), i = f.querySelector('input'); m.textContent = ''; b.disabled = true;
+    try { if (f.id === 'mailf') { await sendCode(i.value.trim().toLowerCase()); dialog(); $('#code').focus(); } else await useCode(i.value.replace(/\D/g, '')); }
+    catch (x) { m.textContent = words(x) || (f.id === 'mailf' ? 'We could not send a code to that address. Check it and try again.' : 'That code is wrong or has expired. Check it, or ask for a new one.'); b.disabled = false; i.focus(); }
+  });
+
   // ---------- progress ----------
   const read = async () => (await api('/rest/v1/progress?select=items&user_id=eq.' + ses.user.id))?.[0]?.items || {};
   const write = () => api('/rest/v1/progress?on_conflict=user_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: ses.user.id, items: S }) });
@@ -87,11 +105,14 @@
   }
 
   // ---------- interface ----------
+  const mailForm = () => asked
+    ? `<form id="codef"><p>We sent a code to <strong>${esc(asked.email)}</strong>. It can take a minute, so check your spam folder too.</p><label for="code">Your code</label><div class="row"><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,12}" maxlength="12" required><button class="go">Sign in</button></div><p class="merr" role="alert"></p></form><p><button data-s="again">Use another address or get a new code</button></p>`
+    : `<form id="mailf">${providers.length ? '<p class="or">or use your email</p>' : ''}<label for="mail">Email address</label><div class="row"><input id="mail" type="email" autocomplete="email" maxlength="200" required><button${providers.length ? '' : ' class="go"'}>Email me a code</button></div><p class="merr" role="alert"></p></form>`;
   const buttons = () => providers.map(p => `<button class="go" data-s="in" data-v="${p}">Continue with ${NAMES[p] || esc(p)}</button>`).join('');
   function draw() {
     const b = $('#who'); b.hidden = false; b.setAttribute('aria-label', ses ? 'Your account' : 'Sign in'); b.title = ses ? 'Your account' : 'Sign in'; b.classList.toggle('on', !!ses);
     $('#whof').hidden = false; $('#whof').textContent = ses ? 'Your account' : 'Sign in';
-    if ($('#acct').open) dialog();
+    if ($('#acct').open && ses) dialog();
     card();
   }
   function card() { // an invitation on the dashboard, only while signed out
@@ -102,7 +123,7 @@
     const d = $('#acct');
     d.innerHTML = ses
       ? `<h2>Your account</h2><p>${esc(ses.user.name || ses.user.email || 'Signed in')}${ses.user.name && ses.user.email ? '<br><span class="dim">' + esc(ses.user.email) + '</span>' : ''}</p><p>${last ? 'Last synced at ' + new Date(last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.' : 'Not synced yet on this device.'}</p>${ask ? '<p><strong>Delete your account and the progress stored in it?</strong> This cannot be undone.</p><div class="row"><button data-s="gone">Delete it</button><button class="go" data-s="open">Keep it</button></div>' : '<div class="row"><button class="go" data-s="sync">Sync now</button><button data-s="out">Sign out</button><button data-s="ask">Delete account</button></div>'}<p class="small"><a href="/privacy.html">Privacy</a></p><button data-s="shut">Close</button>`
-      : `<h2>Sign in to CodeIt</h2><p>Your progress, code and badges will follow you to any phone or computer. What you have done here comes with you.</p><div class="row">${buttons()}</div><p class="small">We store your name, email address and progress. <a href="/privacy.html">How we use them</a></p><button data-s="shut">Not now</button>`;
+      : `<h2>Sign in to CodeIt</h2><p>Your progress, code and badges will follow you to any phone or computer. What you have done here comes with you.</p>${buttons() ? `<div class="row">${buttons()}</div>` : ''}${mail ? mailForm() : ''}<p class="small">We store your name, email address and progress. <a href="/privacy.html">How we use them</a></p><button data-s="shut">Not now</button>`;
     if (!d.open) d.showModal();
   }
   document.addEventListener('click', e => {
@@ -113,20 +134,21 @@
     else if (a === 'in') { b.disabled = true; signIn(b.dataset.v).catch(() => { b.disabled = false; toast('Sign-in could not start. Try again.'); }); }
     else if (a === 'sync') { b.disabled = true; pull().then(() => toast(ready ? 'Up to date' : 'You are offline')); }
     else if (a === 'out') { b.disabled = true; signOut().then(() => { if (ses) dialog(); }); }
+    else if (a === 'again') { const w = asked?.email || ''; asked = null; dialog(); $('#mail').value = w; $('#mail').focus(); }
     else if (a === 'gone') { b.disabled = true; remove(); }
   });
 
   // Sign-in shows only when at least one provider is really switched on, so nobody meets a dead button.
   async function start() {
-    if (!providers.length) {
-      try { const on = (await call('/auth/v1/settings')).external || {}; providers = CODEIT.providers.filter(p => on[p]); } catch {}
+    if (!providers.length && !mail) {
+      try { const on = (await call('/auth/v1/settings')).external || {}; providers = CODEIT.providers.filter(p => on[p]); mail = !!(CODEIT.email && on.email); } catch {}
     }
-    if (!providers.length && !ses) return;
+    if (!providers.length && !mail && !ses) return;
     draw();
     return pull();
   }
   if (url) {
-    new MutationObserver(() => { if (providers.length || ses) card(); }).observe($('#app'), { childList: true });
+    new MutationObserver(() => { if (providers.length || mail || ses) card(); }).observe($('#app'), { childList: true });
     addEventListener('online', start);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 3e4) start(); });
     ses = box.get(SES);

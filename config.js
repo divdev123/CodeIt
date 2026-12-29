@@ -3,5 +3,6 @@
 const CODEIT = {
   url: 'https://azylqupclwrvojsnqfik.supabase.co',
   key: 'sb_publishable_df6t1xubY7AU0ThqHCc9RQ_eApn7lAg',
-  providers: ['github']
+  providers: ['github'],
+  email: false // turn on once Supabase has its own email sender (custom SMTP)
 };
