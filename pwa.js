@@ -5,7 +5,15 @@
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let offer = null;
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // Updates: look for a new version on opening and on coming back, and offer it when it is ready.
+  if ('serviceWorker' in navigator) {
+    const had = !!navigator.serviceWorker.controller; let seen = Date.now();
+    navigator.serviceWorker.register('/sw.js').then(reg => document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && Date.now() - seen > 6e5) { seen = Date.now(); reg.update().catch(() => {}); }
+    })).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) document.querySelector('#update').hidden = false; });
+    document.querySelector('#update button').addEventListener('click', () => location.reload());
+  }
   navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear saved progress
 
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; button.hidden = false; });

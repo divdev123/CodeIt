@@ -16,6 +16,8 @@ Open the address it prints. Opening index.html directly works too, but without i
 - fullstack.js, engineering.js, business.js: the curriculum. Edit these to change lessons
 - figures.js, checks.js, art.js: lesson exercises, quick checks and matching pairs, pictures
 - pwa.js, sw.js, manifest.webmanifest: installing and offline use
+- config.js, account.js: optional sign-in and syncing. Off until config.js has a url and key
+- supabase/setup.sql: the accounts database and its access rules
 - vercel.json: security headers
 
 ## Publishing

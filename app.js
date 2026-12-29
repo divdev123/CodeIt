@@ -33,6 +33,7 @@ function merge(o) { // returns [changed here, has news for the other side]
   if (mine) store();
   return [mine, theirs];
 }
+let place = 'your Claude account'; // named in the footer
 let ref = null, ready = false, busy = false, again = false, timer;
 function push() {
   if (!ready) return;
@@ -40,7 +41,7 @@ function push() {
   timer = setTimeout(async () => {
     if (busy) { again = true; return; }
     busy = true;
-    try { await ref.set({ v: 1, items: JSON.stringify(S) }); sync('Progress is saved to your Claude account.'); }
+    try { await ref.set({ v: 1, items: JSON.stringify(S) }); sync('Progress is saved to ' + place + '.'); }
     catch { sync('Could not reach your account. Progress is saved in this browser.'); }
     busy = false;
     if (again) { again = false; push(); }
@@ -59,7 +60,7 @@ async function cloud() {
       let other = {};
       if (snap.exists) { try { other = JSON.parse(snap.data().items); } catch {} }
       const [mine, theirs] = merge(other);
-      if (!cached) { ready = true; sync('Progress is saved to your Claude account.'); if (theirs) push(); }
+      if (!cached) { ready = true; sync('Progress is saved to ' + place + '.'); if (theirs) push(); }
       if (mine && !touched) render();
     }, () => { ready = false; sync('Progress is saved in this browser.'); });
   } catch {}
