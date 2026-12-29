@@ -1,5 +1,5 @@
 // Keeps the app working offline. Online, visitors always get the newest files.
-const CACHE = 'codeit-26dc2d690a';
+const CACHE = 'codeit-43754f47a5';
 const FILES = ['/', '/app.js', '/mode.js', '/pwa.js', '/config.js', '/account.js', '/privacy.html', '/art.js', '/figures.js', '/checks.js', '/fullstack.js', '/engineering.js', '/business.js', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
