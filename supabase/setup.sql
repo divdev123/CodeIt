@@ -23,3 +23,42 @@ create or replace function public.delete_my_account() returns void
 language sql security definer set search_path = '' as $$ delete from auth.users where id = (select auth.uid()) $$;
 revoke execute on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- Notifications. A device that opts in leaves only its delivery address: no name, no account.
+create table public.push_devices (
+  endpoint   text primary key check (length(endpoint) < 1000 and endpoint ~ '^https://(fcm\.googleapis\.com|web\.push\.apple\.com|updates\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)/'),
+  site       text not null check (length(site) < 200),
+  created_at timestamptz not null default now()
+);
+-- One row for each notification. The words come from the site's own news.json.
+create table public.push_sends (
+  id         bigint generated always as identity primary key,
+  site       text not null default 'https://www.codeit.diy',
+  created_at timestamptz not null default now(),
+  sent_at    timestamptz,
+  delivered  int, removed int, failed int
+);
+-- The key that proves a notification is from CodeIt. The send function makes it; nobody else can read it.
+create table public.push_key (only_one boolean primary key default true check (only_one), public_key text not null, private_jwk jsonb not null);
+
+alter table public.push_devices enable row level security;
+alter table public.push_sends enable row level security;
+alter table public.push_key enable row level security;
+revoke all on public.push_devices, public.push_sends, public.push_key from anon, authenticated;
+grant select, insert, update, delete on public.push_devices, public.push_sends, public.push_key to service_role;
+
+create function public.save_push(address text, site text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if (select count(*) from public.push_devices) >= 20000 then raise exception 'full'; end if;
+  insert into public.push_devices (endpoint, site) values (address, save_push.site) on conflict (endpoint) do nothing;
+end $$;
+create function public.drop_push(address text) returns void
+language sql security definer set search_path = '' as $$ delete from public.push_devices where endpoint = address $$;
+revoke execute on function public.save_push(text, text), public.drop_push(text) from public;
+grant execute on function public.save_push(text, text), public.drop_push(text) to anon, authenticated;
+create extension if not exists pg_net with schema extensions;
+
+-- To notify everyone, after publishing (edit news.json first):
+--   insert into public.push_sends default values;
+--   select net.http_post('https://azylqupclwrvojsnqfik.supabase.co/functions/v1/push');
