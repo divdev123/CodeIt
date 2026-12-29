@@ -81,7 +81,7 @@ function complete(id) {
   return true;
 }
 const XP = { l: 10, c: 20, q: 15, p: 50 };
-const xp = () => STEPS.reduce((a, x) => a + (done(x.id) ? XP[x.kind] : 0), 0) + (get('tx') || 0);
+const xp = () => STEPS.reduce((a, x) => a + (done(x.id) ? XP[x.kind] : 0), 0) + (get('tx') || 0) + Object.keys(CHECK).filter(k => get('n:' + k)).length * 2;
 const level = () => { const v = xp(); return [Math.floor(v / 125) + 1, v % 125, v]; };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function me() { const n = streak(); $('#me').innerHTML = `<span class="${n ? 'on' : ''}" title="Day streak">${icon('flame')}<span class="sr" aria-label="${n} day streak">${n}</span></span><span title="Experience points">${icon('star')}${xp()}<i>XP</i></span>`; }
@@ -235,55 +235,93 @@ const BADGES = [
   ['fs8', 'Full stack', 'Finish the first track', () => STAGES.filter(s => s.track === 'fs').every(s => built(s) === 1)],
   ['se5', 'Engineer', 'Finish the second track', () => STAGES.filter(s => s.track === 'se').every(s => built(s) === 1)],
   ['bz5', 'Founder', 'Finish the third track', () => STAGES.filter(s => s.track === 'bz').every(s => built(s) === 1)]];
+function badgeOf(b) { // progress towards a badge: [now, needed]
+  const kind = { 'First lesson': 1, 'It runs': 1, 'Quick thinker': 1, 'Builder': 1 }[b[1]]; if (kind) return [b[3]() ? 1 : 0, 1];
+  if (b[1] === 'Stage one') { const m = Math.max(...STAGES.map(built)), s = STAGES.find(s => built(s) === m); return [share(stepsOf(s)), stepsOf(s).length]; }
+  if (b[1] === 'Week of fire') return [Math.min(7, longest()), 7]; if (b[1] === 'Perfect round') return [get('best') || 0, 10];
+  const t = { 'Full stack': 'fs', Engineer: 'se', Founder: 'bz' }[b[1]], l = STEPS.filter(x => x.s.track === t); return [share(l), l.length];
+}
 const cell = (x, now) => `<a class="cell${done(x.id) ? ' d' : ''}${x === now ? ' now' : ''}" href="#${x.id}" title="${esc(KIND[x.kind] + ': ' + x.title)}" aria-label="${esc(KIND[x.kind] + ': ' + x.title + (done(x.id) ? ', done' : ''))}"></a>`;
 
+let part = null, openStage = null, curF = 'all', curQ = '', projF = 'all', libS = false;
+function partInfo(n = STAGES.filter(s => built(s) === 1).length) {
+  const s = STAGES.find(s => s.id === part);
+  if (!s) return `<strong>${n ? n + ' of 18 parts built.' : 'This is your blueprint.'}</strong> Tap a part to see what builds it.`;
+  const next = stepsOf(s).find(x => !done(x.id));
+  return `<strong>${esc(s.title)}</strong>, ${Math.round(built(s) * 100)}% built. ${esc(s.sum)} <a href="#${(next || stepsOf(s)[0]).id}">${next ? 'Build it' : 'Look back'}</a>`;
+}
+// one question a day, from the stages reached so far
+function daily() {
+  const k = 'dq:' + day(), saved = get(k), at = STAGES.indexOf((nextStep() || STEPS.at(-1)).s), pool = STAGES.slice(0, at + 1).flatMap(s => s.quiz.map((_, i) => s.id + '-' + i));
+  const n = [...day()].reduce((a, c) => a * 31 + c.charCodeAt(0) >>> 0, 7), [ref, pick] = saved ? saved.split('|') : [pool[n % pool.length], null];
+  const [sid, i] = ref.split('-'), q = STAGES.find(s => s.id === sid).quiz[i], ord = [0, 1, 2, 3].sort((a, b) => (n * (a + 3) % 11) - (n * (b + 3) % 11) || a - b);
+  return `<div class="wrap band"><h2>Question of the day</h2><p style="font-size:20px">${esc(q[0])}</p><div class="opts two">${ord.map(o => `<button data-a="daily" data-v="${ref}|${o}" ${saved ? 'disabled' : ''} class="${saved ? (o === 0 ? 'y' : o === +pick ? 'x' : '') : ''}">${esc(q[1][o])}</button>`).join('')}</div>${saved ? `<p role="status"><strong>${+pick === 0 ? 'Correct, +3 XP.' : 'Not this time.'}</strong> ${esc(q[2])} Come back tomorrow for another.</p>` : ''}</div>`;
+}
+function stagePanel(s) {
+  const n = stepsOf(s).find(x => !done(x.id));
+  return `<div class="panel" id="panel"><div class="row sp"><h3>${esc(s.title)}</h3>${n ? `<a class="btn go" href="#${n.id}">${share(stepsOf(s)) ? 'Continue' : 'Start'} stage</a>` : ''}</div><p>${esc(s.sum)}</p><ul class="steps">${stepRows(s)}</ul></div>`;
+}
+const stepRows = s => stepsOf(s).map(x => `<li><a class="${done(x.id) ? 'd' : ''}" href="#${x.id}"><span class="tick">${icon(done(x.id) ? 'check' : KICON[x.kind])}</span><span>${esc(x.title)}</span><small>${done(x.id) ? 'Done' : XP[x.kind] + ' XP'}</small></a></li>`).join('');
 function dashboard() {
   const n = nextStep(), total = STEPS.length, got = share(STEPS), hpw = get('hpw') || 10;
   const left = STAGES.reduce((a, s) => { const l = stepsOf(s); return a + s.hours * (1 - share(l) / l.length); }, 0);
   const end = new Date(); end.setDate(end.getDate() + Math.ceil(left / hpw * 7));
   const wk = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return `<i class="${get('day:' + day(d)) ? 'd' : ''}" title="${day(d)}">${'SMTWTFS'[d.getDay()]}</i>`; }).join('');
+  const mine = STAGES.filter(s => s.track === skillTrack), open = mine.find(s => s.id === openStage) || (n && mine.includes(n.s) ? n.s : mine[0]);
+  const kn = mine.flatMap(s => s.skills.map((_, i) => get('k:' + s.id + '-' + i) ?? built(s) === 1));
   const today = get('day:' + day()) || 0, goal = get('goal') || 3, [lv, into] = level(), st = streak(), parts = STAGES.filter(s => built(s) === 1).length;
   return `<div class="hero deep"><div class="wrap"><div><h1>${got ? 'Welcome back. Let\u2019s build.' : 'Learn to build it, then learn to sell it.'}</h1>
     ${n ? `<div class="next"><h3>${esc(n.title)}</h3><p>${got ? 'Your next step' : 'Your first step'}: a ${KIND[n.kind].toLowerCase()} in ${esc(n.s.title)}, worth ${XP[n.kind]} XP</p><a class="btn big go" href="#${n.id}">${got ? 'Continue' : 'Start learning'}</a></div>` : '<div class="next"><h3>You finished every step.</h3><p>Now keep your product alive. That is the real course.</p></div>'}</div>
-    <figure class="build">${scene(STAGES, s => [built(s), n && n.s === s])}<figcaption><span>${parts ? `<strong>${parts} of 18</strong> parts built` : 'This is your blueprint. Each stage builds a part.'}</span><button data-a="full" aria-pressed="false">See it finished</button></figcaption></figure></div></div>
+    <figure class="build">${scene(STAGES, s => [built(s), n && n.s === s])}<figcaption><div id="part" role="status">${partInfo(parts)}</div><button data-a="full" aria-pressed="false">See it finished</button></figcaption></figure></div></div>
   <div class="soft"><div class="wrap band today">
     <div><span class="rw">${ring(today / goal)}<b>${today}</b></span><div><h3>${today >= goal ? 'Goal reached today' : 'Today\u2019s goal'}</h3><label for="goal">Steps a day </label><select id="goal">${[1, 3, 5, 8].map(g => `<option ${g === goal ? 'selected' : ''}>${g}</option>`).join('')}</select></div></div>
     <div><span class="rw" style="--rc:var(--bz)">${ring(into / 125)}<b>${lv}</b></span><div><h3>Level ${lv}</h3>${125 - into} XP to level ${lv + 1}</div></div>
     <div><span style="font-size:44px;color:var(--bz);line-height:0">${icon('flame')}</span><div><strong data-n="${st}">${st}</strong>day streak</div><div class="week" role="img" aria-label="Your last seven days">${wk}</div></div>
     <div><span style="font-size:44px;color:var(--fs);line-height:0">${icon('clock')}</span><div><strong>${end.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</strong>finish date, ${Math.round(left)} hours left</div><div class="lab2"><label for="hpw">Hours a week </label><input id="hpw" type="number" min="1" max="80" value="${hpw}"></div></div></div></div>
-  <div class="wrap band ${skillTrack}"><h2>Your path</h2>
+  ${daily()}<div class="soft"><div class="wrap band ${skillTrack}"><h2>Your path</h2><p>Tap a stage to open it.</p>
     <div class="tabs">${Object.entries(TRACKS).map(([k, t]) => `<button class="${k}" data-a="skills" data-v="${k}" aria-pressed="${k === skillTrack}">${t[0]}</button>`).join('')}</div>
-    <ol class="trail" tabindex="0" aria-label="Stages in this track">${STAGES.filter(s => s.track === skillTrack).map((s, i, a) => { const y = i % 2; return `<li class="${built(s) === 1 ? 'd' : ''}">${i < a.length - 1 ? `<svg class="go2" viewBox="0 0 142 120" preserveAspectRatio="none" aria-hidden="true"><path d="M48 ${y ? 78 : 42}C80 ${y ? 78 : 42} 62 ${y ? 42 : 78} 94 ${y ? 42 : 78}"/></svg>` : ''}<a class="node" href="#${(stepsOf(s).find(x => !done(x.id)) || stepsOf(s)[0]).id}">${n && n.s === s ? '<span class="here">You are here</span>' : ''}${medal(s)}<span>${esc(s.title)}</span></a></li>`; }).join('')}</ol>
-    <h2 style="margin-top:30px">What you will be able to do</h2><p>Finishing a stage ticks its skills. Tick one yourself if you already have it.</p>
+    <ol class="trail" tabindex="0" aria-label="Stages in this track">${STAGES.filter(s => s.track === skillTrack).map((s, i, a) => { const y = i % 2; return `<li class="${built(s) === 1 ? 'd' : ''}">${i < a.length - 1 ? `<svg class="go2" viewBox="0 0 142 120" preserveAspectRatio="none" aria-hidden="true"><path d="M48 ${y ? 78 : 42}C80 ${y ? 78 : 42} 62 ${y ? 42 : 78} 94 ${y ? 42 : 78}"/></svg>` : ''}<a class="node" href="#${s.id}-l1" data-a="stage" data-v="${s.id}" aria-expanded="${s === open}">${n && n.s === s ? '<span class="here">You are here</span>' : ''}${medal(s)}<span>${esc(s.title)}</span></a></li>`; }).join('')}</ol>
+    ${stagePanel(open)}</div></div><div class="wrap band ${skillTrack}">
+    <h2>What you will be able to do</h2><p>Finishing a stage ticks its skills. Tick one yourself if you already have it.</p><div class="row skm"><span class="meter"><i style="width:${kn.filter(Boolean).length / kn.length * 100}%"></i></span><strong id="skn">${kn.filter(Boolean).length} of ${kn.length}</strong></div>
     <div class="skills">${STAGES.filter(s => s.track === skillTrack).map(s => { const all = built(s) === 1; return `<div><h3><a href="#${s.id}-l1">${esc(s.title)}</a></h3>${s.skills.map((k, i) => { const id = 'k:' + s.id + '-' + i; return `<label class="ck"><input type="checkbox" data-c="${id}" ${get(id) ?? all ? 'checked' : ''}>${esc(k)}</label>`; }).join('')}</div>`; }).join('')}</div></div>
-  <div class="soft"><div class="wrap band"><h2>Badges</h2><p>${BADGES.filter(b => b[3]()).length} of ${BADGES.length} earned</p><ul class="badges">${BADGES.map(b => { const d = b[3](); return `<li class="${d ? 'd' : ''}"><span>${icon(b[0])}</span><h3>${b[1]}</h3><p>${d ? 'Earned' : b[2]}</p></li>`; }).join('')}</ul></div></div>`;
+  <div class="soft"><div class="wrap band"><h2>Badges</h2><p id="binfo" role="status">Tap a badge to see how to earn it. ${BADGES.filter(b => b[3]()).length} of ${BADGES.length} earned</p><ul class="badges">${BADGES.map(b => { const d = b[3](); return `<li class="${d ? 'd' : ''}"><button data-a="badge" data-v="${BADGES.indexOf(b)}"><span>${icon(b[0])}</span><h3>${b[1]}</h3><small>${d ? 'Earned' : badgeOf(b).join(' of ')}</small></button></li>`; }).join('')}</ul></div></div>`;
 }
+const chips = (name, now, list) => `<div class="tabs fs">${list.map(([v, t]) => `<button data-a="${name}" data-v="${v}" aria-pressed="${v === now}">${t}</button>`).join('')}</div>`;
+const state = s => { const g = built(s); return g === 1 ? 'done' : g ? 'doing' : 'todo'; };
 function curriculum() {
-  const n = nextStep();
   return `<div class="wrap band"><h1>Curriculum</h1><p style="margin-top:12px">18 stages in order, each with lessons, coding challenges, a quiz and a project. Nothing is locked, so skip what you already know.</p>
-  ${Object.entries(TRACKS).map(([k, t]) => `<section class="${k}"><div class="trackh"><h2>${t[0]}</h2><p>${t[1]}</p></div><div class="line">${STAGES.filter(s => s.track === k).map(s => { const l = stepsOf(s), g = share(l); return `<div class="stage${g === l.length ? ' d' : ''}">${medal(s)}<details ${n && n.s === s ? 'open' : ''}><summary><div><h3>${esc(s.title)}</h3><small>${g} of ${l.length} steps, about ${s.hours} hours</small></div></summary><div class="in"><p>${esc(s.sum)}</p><ul class="steps">${l.map(x => `<li><a class="${done(x.id) ? 'd' : ''}" href="#${x.id}"><span class="tick">${icon(done(x.id) ? 'check' : KICON[x.kind])}</span><span>${esc(x.title)}</span><small>${done(x.id) ? 'Done' : XP[x.kind] + ' XP'}</small></a></li>`).join('')}</ul></div></details></div>`; }).join('')}</div></section>`).join('')}</div>`;
+  <label for="cq" class="sr2">Search the curriculum</label><input id="cq" type="search" placeholder="Search lessons, such as flexbox or pricing" value="${esc(curQ)}" style="width:min(460px,100%)">${chips('curf', curF, [['all', 'All stages'], ['doing', 'In progress'], ['todo', 'Not started'], ['done', 'Finished']])}<div id="cur">${curList()}</div></div>`;
 }
+function curList() {
+  const n = nextStep(), q = curQ.trim().toLowerCase(), hit = s => !q || (s.title + ' ' + s.sum + ' ' + stepsOf(s).map(x => x.title).join(' ') + ' ' + s.skills.join(' ')).toLowerCase().includes(q);
+  const out = Object.entries(TRACKS).map(([k, t]) => { const l = STAGES.filter(s => s.track === k && hit(s) && (curF === 'all' || state(s) === curF)); return l.length ? `<section class="${k}"><div class="trackh"><h2>${t[0]}</h2><p>${t[1]}</p></div><div class="line">${l.map(s => { const a = stepsOf(s), g = share(a); return `<div class="stage${g === a.length ? ' d' : ''}">${medal(s)}<details ${q || (n && n.s === s) ? 'open' : ''}><summary><div><h3>${esc(s.title)}</h3><small>${g} of ${a.length} steps, about ${s.hours} hours</small></div></summary><div class="in"><p>${esc(s.sum)}</p><ul class="steps">${stepRows(s)}</ul></div></details></div>`; }).join('')}</div></section>` : ''; }).join('');
+  return out || '<p style="margin-top:20px">No stages match. Clear the search, or choose All stages.</p>';
+}
+const tasks = s => s.project.todo.filter((_, i) => get('t:' + s.id + '-p-' + i)).length;
+const pstate = s => { const c = tasks(s); return c === s.project.todo.length ? 'done' : c ? 'doing' : 'todo'; };
 function projects() {
-  return `<div class="wrap band"><h1>Projects</h1><p class="dim" style="margin-top:10px">One for each stage. Several feed into the next, so by the end you have a live product with paying customers in mind.</p>
-  ${Object.entries(TRACKS).map(([k, t]) => `<section class="${k}"><div class="trackh"><h2>${t[0]}</h2></div><div class="list">${STAGES.filter(s => s.track === k).map(s => { const id = s.id + '-p', c = s.project.todo.filter((_, i) => get('t:' + id + '-' + i)).length, url = get('u:' + id) || ''; return `<div class="item"><span class="tick">${icon(s.id)}</span><div><h3><a href="#${id}">${esc(s.project.t)}</a></h3><p>${esc(s.project.d)}</p>${/^https?:\/\//.test(url) ? `<p><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></p>` : ''}</div><strong>${c === s.project.todo.length ? 'Finished' : c ? c + ' of ' + s.project.todo.length + ' tasks' : 'Not started'}</strong></div>`; }).join('')}</div></section>`).join('')}</div>`;
+  const c = f => STAGES.filter(s => pstate(s) === f).length;
+  return `<div class="wrap band"><h1>Projects</h1><p style="margin-top:12px">One for each stage. Open a project to see its tasks, and tick them off right here.</p>
+  ${chips('projf', projF, [['all', 'All 18'], ['todo', 'To build (' + c('todo') + ')'], ['doing', 'Building (' + c('doing') + ')'], ['done', 'Finished (' + c('done') + ')']])}
+  ${Object.entries(TRACKS).map(([k, t]) => { const l = STAGES.filter(s => s.track === k && (projF === 'all' || pstate(s) === projF)); return l.length ? `<section class="${k}"><div class="trackh"><h2>${t[0]}</h2></div>${l.map(s => { const id = s.id + '-p', n = tasks(s), m = s.project.todo.length, url = get('u:' + id) || ''; return `<details class="pj"><summary><span class="tick">${icon(s.id)}</span><div><h3>${esc(s.project.t)}</h3><small>${esc(s.project.d)}</small><span class="meter"><i data-pm="${id}" style="width:${n / m * 100}%"></i></span></div><strong data-pc="${id}">${n} of ${m}</strong></summary><div class="in">${s.project.todo.map((x, j) => `<label class="ck"><input type="checkbox" data-c="t:${id}-${j}" ${get('t:' + id + '-' + j) ? 'checked' : ''}>${esc(x)}</label>`).join('')}<div class="row" style="margin-top:14px"><a class="btn go" href="#${id}">Open project page</a>${/^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : ''}</div></div></details>`; }).join('')}</section>` : ''; }).join('') || '<p>Nothing here yet.</p>'}</div>`;
 }
 function library() {
   const types = [...new Set(STAGES.flatMap(s => s.res.map(r => r[2])))];
   return `<div class="wrap band"><h1>Library</h1><p style="margin-top:10px">The lessons and quizzes in this app are original. They were written to follow the topics these sources teach, and each stage links to them so you can go deeper. Most are free; the notes say when one isn't.</p>
-  <div class="row"><input id="lq" type="search" placeholder="Search resources" aria-label="Search resources" value="${esc(libQ)}"><select id="lt" aria-label="Type of resource"><option value="">All types</option>${types.map(t => `<option ${t === libT ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div id="lib">${libList()}</div></div>`;
+  <div class="row"><input id="lq" type="search" placeholder="Search resources" aria-label="Search resources" value="${esc(libQ)}"><select id="lt" aria-label="Type of resource"><option value="">All types</option>${types.map(t => `<option ${t === libT ? 'selected' : ''}>${t}</option>`).join('')}</select><button data-a="saved" aria-pressed="${libS}">${icon('star')} Saved</button></div><div id="lib">${libList()}</div></div>`;
 }
 function libList() {
   const q = libQ.toLowerCase();
-  const out = STAGES.map(s => { const r = s.res.filter(r => (!libT || r[2] === libT) && (r.join(' ') + s.title).toLowerCase().includes(q)); return r.length ? `<section class="${s.track}" style="margin-top:30px"><h2 style="color:var(--t);font-size:21px">${esc(s.title)}</h2><div class="list">${resRows(r)}</div></section>` : ''; }).join('');
-  return out || '<p style="margin-top:24px">Nothing matches. Try a shorter word, or choose All types.</p>';
+  const out = STAGES.map(s => { const r = s.res.filter(r => (!libT || r[2] === libT) && (!libS || get('f:' + s.id + '-' + s.res.indexOf(r))) && (r.join(' ') + s.title).toLowerCase().includes(q)); return r.length ? `<section class="${s.track}" style="margin-top:30px"><h2 style="color:var(--t);font-size:21px">${esc(s.title)}</h2><div class="list">${resRows(r, s)}</div></section>` : ''; }).join('');
+  return out || `<p style="margin-top:24px">${libS ? 'Nothing saved here yet. Press the star beside a resource to keep it.' : 'Nothing matches. Try a shorter word, or choose All types.'}</p>`;
 }
-const resRows = r => r.map(x => `<div class="item nk"><div><h3><a href="${x[1]}" target="_blank" rel="noopener">${esc(x[0])}</a></h3><p>${esc(x[3])}</p></div><span class="dim">${x[2]}</span></div>`).join('');
+const resRows = (r, s) => r.map(x => `<div class="item nk"><div><h3><a href="${x[1]}" target="_blank" rel="noopener">${esc(x[0])}</a></h3><p>${esc(x[3])}</p></div><span class="row" style="flex-wrap:nowrap"><span class="dim">${x[2]}</span><button class="fav" data-a="fav" data-v="${s.id}-${s.res.indexOf(x)}" aria-pressed="${!!get('f:' + s.id + '-' + s.res.indexOf(x))}" aria-label="Save ${esc(x[0])}">${icon('star')}</button></span></div>`).join('');
 
 // ---------- quiz and trivia ----------
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const allQ = f => STAGES.filter(f).flatMap(s => s.quiz.map((_, i) => [s.id, i]));
 const wrongs = () => allQ(() => true).filter(q => get('w:' + q.join('-')));
-const newQuiz = (list, id) => { QZ = { id, list: list.map(q => [...q, mix([0, 1, 2, 3])]), i: 0, pick: null, right: 0, run: 0 }; };
+const newQuiz = (list, id) => { QZ = { id, list: list.map(q => [...q, mix([0, 1, 2, 3])]), i: 0, pick: null, right: 0, run: 0, half: !stepBy[id], cut: [] }; };
 function quizView() {
   const z = QZ;
   if (z.i >= z.list.length) {
@@ -291,24 +329,50 @@ function quizView() {
     return `<div class="quiz" role="status"><div class="score"><span class="rw" style="--rc:var(${pass ? '--ok' : '--bz'})">${ring(z.right / z.list.length)}<b>${z.right}/${z.list.length}</b></span><div><h2>${pass ? (st ? 'Passed' : 'Strong round') : 'Not quite there yet'}</h2><p>${pass ? 'You can explain this. Now use it.' : st ? 'You need 4 out of 5 to pass. Look back at the lessons, then try again.' : 'Missed questions are saved, so you can practise only those.'}${st ? '' : ` You earned ${z.right} XP.`}</p><div class="row"><button class="${pass && st ? '' : 'go'}" data-a="requiz">${st ? 'Try again' : 'Play again'}</button>${st && pass ? `<a class="btn go" href="#${st.s.id}-p">Go to the project</a>` : ''}${st ? '' : '<button data-a="leave">Choose another round</button>'}</div></div></div></div>`;
   }
   const [sid, qi, ord] = z.list[z.i], s = STAGES.find(s => s.id === sid), q = s.quiz[qi], ans = z.pick !== null;
-  return `<div class="quiz"><div class="row" style="flex-wrap:nowrap;margin-bottom:18px"><span class="meter"><i style="width:${(z.i + (ans ? 1 : 0)) / z.list.length * 100}%"></i></span>${z.run > 1 ? `<span class="combo">${z.run} in a row</span>` : ''}</div><p class="dim" style="margin-bottom:6px">Question ${z.i + 1} of ${z.list.length}${stepBy[z.id] ? '' : ', from ' + esc(s.title)}</p><h2>${esc(q[0])}</h2><div class="opts">${ord.map(o => `<button data-a="pick" data-v="${o}" ${ans ? 'disabled' : ''} class="${ans ? (o === 0 ? 'y' : o === z.pick ? 'x' : '') : ''}">${esc(q[1][o])}</button>`).join('')}</div>${ans ? `<div role="status"><p class="msg ${z.pick === 0 ? 'y' : 'x'}">${z.pick === 0 ? 'Correct' : 'The answer is: ' + esc(q[1][0])}</p><p>${esc(q[2])}</p><button class="go" data-a="nextq">${z.i + 1 === z.list.length ? 'See your score' : 'Next question'}</button></div>` : ''}</div>`;
+  const timed = z.id === 'speed' && !ans;
+  return `<div class="quiz">${z.id === 'speed' ? `<div class="clock${timed ? ' run' : ''}"><i></i></div>` : ''}<div class="row" style="flex-wrap:nowrap;margin-bottom:18px"><span class="meter"><i style="width:${(z.i + (ans ? 1 : 0)) / z.list.length * 100}%"></i></span>${z.run > 1 ? `<span class="combo">${z.run} in a row</span>` : ''}</div><p class="dim" style="margin-bottom:6px">Question ${z.i + 1} of ${z.list.length}${stepBy[z.id] ? '' : ', from ' + esc(s.title)}</p><h2>${esc(q[0])}</h2><div class="opts">${ord.map(o => `<button data-a="pick" data-v="${o}" ${ans || z.cut.includes(o) ? 'disabled' : ''} class="${ans ? (o === 0 ? 'y' : o === z.pick ? 'x' : '') : ''}">${esc(q[1][o])}</button>`).join('')}</div>${!ans && z.half ? '<button data-a="half">50:50, remove two wrong answers</button>' : ''}${ans ? `<div role="status"><p class="msg ${z.pick === 0 ? 'y' : 'x'}">${z.pick === 0 ? 'Correct' : (z.pick < 0 ? 'Time is up. ' : '') + 'The answer is: ' + esc(q[1][0])}</p><p>${esc(q[2])}</p><button class="go" data-a="nextq">${z.i + 1 === z.list.length ? 'See your score' : 'Next question'}</button></div>` : ''}</div>`;
 }
 function trivia() {
+  if (MG) return `<div class="wrap band">${matchView()}</div>`;
   if (QZ && !QZ.id.includes('-')) return `<div class="wrap band">${quizView()}</div>`;
   const w = wrongs().length, best = get('best');
-  return `<div class="wrap band"><h1>Trivia</h1><p style="margin-top:10px">Ten random questions a round, and 1 XP for each right answer. A few minutes a day keeps old stages fresh.${best ? ' Your best round so far is ' + best + ' out of 10.' : ''}</p><div class="rounds">${[['all', 'Everything', 'Questions from all 18 stages', 'star'], ...Object.entries(TRACKS).map(([k, t]) => [k, t[0], allQ(s => s.track === k).length + ' questions in this pool', { fs: 'fs1', se: 'se1', bz: 'bz2' }[k]]), ['wrong', 'Questions I missed', w ? w + ' waiting. A right answer clears one.' : 'None right now. Wrong answers collect here.', 'flag']].map(r => `<button class="${TRACKS[r[0]] ? r[0] : 'fs'}" data-a="trivia" data-v="${r[0]}" ${r[0] === 'wrong' && !w ? 'disabled' : ''}><span class="tick">${icon(r[3])}</span><h3>${r[1]}</h3><p>${r[2]}</p></button>`).join('')}</div></div>`;
+  return `<div class="wrap band"><h1>Trivia</h1><p style="margin-top:10px">Ten random questions a round, and 1 XP for each right answer. A few minutes a day keeps old stages fresh.${best ? ' Your best round so far is ' + best + ' out of 10.' : ''}</p><div class="rounds">${[['all', 'Everything', 'Questions from all 18 stages', 'star'], ...Object.entries(TRACKS).map(([k, t]) => [k, t[0], allQ(s => s.track === k).length + ' questions in this pool', { fs: 'fs1', se: 'se1', bz: 'bz2' }[k]]), ['speed', 'Speed round', '15 seconds a question. No looking things up.', 'clock'], ['match', 'Match the pairs', get('mb') ? 'Your best is ' + get('mb') + ' seconds. Beat it.' : 'Pair six terms with their meanings, fast.', 'projects'], ['wrong', 'Questions I missed', w ? w + ' waiting. A right answer clears one.' : 'None right now. Wrong answers collect here.', 'flag']].map(r => `<button class="${TRACKS[r[0]] ? r[0] : 'fs'}" data-a="trivia" data-v="${r[0]}" ${r[0] === 'wrong' && !w ? 'disabled' : ''}><span class="tick">${icon(r[3])}</span><h3>${r[1]}</h3><p>${r[2]}</p></button>`).join('')}</div></div>`;
 }
-function startTrivia(v) { newQuiz(mix(v === 'wrong' ? wrongs() : allQ(s => v === 'all' || s.track === v)).slice(0, 10), v); }
+let MG = null, tick = 0;
+function startMatch() { const p = mix(PAIRS).slice(0, 6); MG = { p, cards: mix(p.flatMap((x, i) => [[i, 0, x[0]], [i, 1, x[1]]])), got: [], sel: null, bad: [], t: Date.now(), end: 0 }; }
+function matchView() {
+  const m = MG;
+  if (m.end) return `<div class="quiz" role="status"><p class="bigout">${m.end} second${m.end === 1 ? '' : 's'}</p><h2>${m.best ? 'A new best' : 'All matched'}</h2><p>You earned 6 XP. The terms change every round.</p><div class="row"><button class="go" data-a="trivia" data-v="match">Play again</button><button data-a="leave">Choose another round</button></div></div>`;
+  return `<div class="row sp"><h2>Match each term with its meaning</h2><button data-a="leave">Stop</button></div><div class="match">${m.cards.map(([i, k, t], n) => `<button data-a="card" data-v="${n}" class="${m.got.includes(i) ? 'y' : m.bad.includes(n) ? 'x' : ''}${k ? '' : ' term'}" ${m.got.includes(i) ? 'disabled' : ''} aria-pressed="${m.sel === n}">${esc(t)}</button>`).join('')}</div>`;
+}
+function clock() { // starts the countdown for the speed round
+  clearTimeout(tick); const z = QZ;
+  if (!z || z.id !== 'speed' || z.pick !== null || z.i >= z.list.length) return;
+  tick = setTimeout(() => { if (QZ === z && z.pick === null && $('.clock.run')) answer(-1); }, 15000);
+}
+function answer(o) {
+  const z = QZ; z.pick = o; touched = true; const k = 'w:' + z.list[z.i].slice(0, 2).join('-');
+  if (o === 0) { z.right++; z.run++; if (get(k)) set(k, 0); } else { z.run = 0; set(k, 1); }
+  z.cut = []; render(); $('[data-a=nextq]').focus();
+}
+function startTrivia(v) { if (v === 'match') { startMatch(); return; } newQuiz(mix(v === 'wrong' ? wrongs() : allQ(s => v === 'all' || v === 'speed' || s.track === v)).slice(0, 10), v); }
 
 // ---------- one step ----------
+let QC = {};
+function quick(id) {
+  const c = CHECK[id]; if (QC.id !== id) QC = { id, ord: mix(c.s ? c.s.map((_, i) => i) : [...Array(c.length - 2).keys()]), got: [], bad: null, pick: null };
+  const q = QC, won = c.s ? q.got.length === c.s.length : q.pick !== null, why = `<p role="status"><strong>${c.s || q.pick === 0 ? 'Exactly.' : 'Not quite: ' + esc(c[1]) + '.'}</strong> ${esc(c.s ? c.w : c.at(-1))}</p>`;
+  return `<h3>${c.s ? esc(c.o) : 'Quick check'}</h3>${c.s ? `<p>Tap them from first to last.</p><div class="order">${q.ord.map(i => `<button data-a="ord" data-v="${i}" ${q.got.includes(i) ? 'disabled' : ''} class="${q.got.includes(i) ? 'y' : q.bad === i ? 'x' : ''}">${q.got.includes(i) ? '<b>' + (q.got.indexOf(i) + 1) + '</b>' : ''}${esc(c.s[i])}</button>`).join('')}</div>` : `<p>${esc(c[0])}</p><div class="order">${q.ord.map(i => `<button data-a="qc" data-v="${i}" ${won ? 'disabled' : ''} class="${won ? (i === 0 ? 'y' : i === q.pick ? 'x' : '') : ''}">${esc(c[i + 1])}</button>`).join('')}</div>`}${won ? why : ''}`;
+}
+function quickWon(id) { if (!get('n:' + id)) { set('n:' + id, true); toast('+2 XP'); me(); } }
 function stepView(x) {
   const s = x.s, i = STEPS.indexOf(x), prev = STEPS[i - 1], next = STEPS[i + 1];
   const head = `<p class="crumb"><a href="#curriculum">Curriculum</a> / ${esc(s.title)}</p><div class="strip">${stepsOf(s).map(y => cell(y, x)).join('')}</div>`;
   const nav = main => `<div class="foot row sp">${prev ? `<a class="btn" href="#${prev.id}">Back</a>` : '<span></span>'}<span class="row">${main}</span></div>`;
   const nx = next ? `<a class="btn" href="#${next.id}">Next step</a>` : '<a class="btn" href="#dashboard">Dashboard</a>';
-  if (x.kind === 'l') return `<div id="read"></div><div class="wrap band ${s.track}"><div class="lesson">${head}<h1 style="margin-bottom:22px">${esc(x.title)}</h1>${FIG[x.id] ? `<div class="fig deep" id="fig">${FIG[x.id].html}</div>` : ''}${md(s.lessons[x.i][1])}${x.i === 0 ? `<details><summary><h3>Resources for this stage</h3></summary><div class="in"><div class="list">${resRows(s.res)}</div></div></details>` : ''}${nav(done(x.id) ? nx : '<button class="go" data-a="read">Got it, continue</button>')}</div></div>`;
+  if (x.kind === 'l') return `<div id="read"></div><div class="wrap band ${s.track}"><div class="lesson">${head}<h1 style="margin-bottom:22px">${esc(x.title)}</h1>${FIG[x.id] ? `<div class="fig deep" id="fig">${FIG[x.id].html}</div>` : ''}${md(s.lessons[x.i][1])}<div id="qc">${quick(x.id)}</div>${x.i === 0 ? `<details><summary><h3>Resources for this stage</h3></summary><div class="in"><div class="list">${resRows(s.res, s)}</div></div></details>` : ''}${nav(done(x.id) ? nx : '<button class="go" data-a="read">Got it, continue</button>')}</div></div>`;
   if (x.kind === 'q') { if (QZ?.id !== x.id) newQuiz(mix(s.quiz.map((_, i) => [s.id, i])), x.id); return `<div class="wrap band ${s.track}"><div class="quiz">${head}</div>${quizView()}<div class="quiz">${nav(done(x.id) ? nx : '')}</div></div>`; }
-  if (x.kind === 'p') { const p = s.project; return `<div class="wrap band ${s.track}"><div class="lesson">${head}<h1 style="margin-bottom:16px">${esc(p.t)}</h1><p>${esc(p.d)}</p><p>Build this on your own computer, with your own editor. Tick each task as you finish it.</p>${p.todo.map((t, j) => `<label class="ck"><input type="checkbox" data-c="t:${x.id}-${j}" ${get('t:' + x.id + '-' + j) ? 'checked' : ''}>${esc(t)}</label>`).join('')}<p style="margin-top:18px"><strong>Go further:</strong> ${esc(p.stretch)}</p><label for="url"><strong>Link to your work</strong></label><br><input id="url" type="url" placeholder="https://github.com/you/project" style="width:100%;margin-top:6px" value="${esc(get('u:' + x.id) || '')}"><p id="pst" role="status" style="margin-top:12px">${done(x.id) ? 'Finished. Well done.' : ''}</p>${nav(nx)}</div></div>`; }
+  if (x.kind === 'p') { const p = s.project; return `<div class="wrap band ${s.track}"><div class="lesson">${head}<h1 style="margin-bottom:16px">${esc(p.t)}</h1><p>${esc(p.d)}</p><p>Build this on your own computer, with your own editor. Tick each task as you finish it.</p><div class="row skm"><span class="meter"><i data-pm="${x.id}" style="width:${tasks(s) / p.todo.length * 100}%"></i></span><strong data-pc="${x.id}">${tasks(s)} of ${p.todo.length}</strong><button data-a="focus">${icon('clock')} Focus for 25 minutes</button></div>${p.todo.map((t, j) => `<label class="ck"><input type="checkbox" data-c="t:${x.id}-${j}" ${get('t:' + x.id + '-' + j) ? 'checked' : ''}>${esc(t)}</label>`).join('')}<p style="margin-top:18px"><strong>Go further:</strong> ${esc(p.stretch)}</p><label for="url"><strong>Link to your work</strong></label><br><input id="url" type="url" placeholder="https://github.com/you/project" style="width:100%;margin-top:6px" value="${esc(get('u:' + x.id) || '')}"><p id="pst" role="status" style="margin-top:12px">${done(x.id) ? 'Finished. Well done.' : ''}</p>${nav(nx)}</div></div>`; }
   const c = s.challenges[x.i], code = get('c:' + x.id) ?? c.s ?? c.seed;
   return `<div class="wrap band ${s.track}" style="max-width:1500px">${head}<div class="lab"><section><h1 style="font-size:28px;margin-bottom:14px">${esc(c.t)}</h1>${md(c.d)}<details><summary><h3>Show a hint</h3></summary><div class="in">${inl(c.hint)}</div></details><details><summary><h3>Show a solution</h3></summary><div class="in"><p>Try for a while first. Then close this and write it yourself.</p><pre tabindex="0"><code>${paint(c.sol, c.k)}</code></pre></div></details></section>
   <section class="ed"><div class="edit"><pre aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Code editor. Press Escape, then Tab, to leave.">${esc(code)}</textarea></div><div class="row"><button class="go" data-a="run">Run the tests</button><button data-a="restart">Start again</button></div></section>
@@ -328,7 +392,7 @@ function render() {
   FIG[h]?.init($('#fig'));
   app.classList.toggle('enter', !same);
   if (!same && !x && h === 'dashboard') centre();
-  readBar();
+  readBar(); clock();
   if (!$('#paste')) tools();
   if (x?.kind === 'c') editor(x);
   if (!same) scrollTo(0, 0);
@@ -339,7 +403,7 @@ function pasteBox(text, note) { // used to move progress between browsers and de
   const p = $('#paste'); p.value = text; p.focus(); if (text) p.select();
 }
 function readProgress(t) {
-  const o = JSON.parse(t), ok = {}, ids = /^(d|c|t|u|k|w|day):[\w-]+$|^(hpw|best|last|tx|goal)$/;
+  const o = JSON.parse(t), ok = {}, ids = /^(d|c|t|u|k|w|day|n|f|b|dq):[\w-]+$|^(hpw|best|last|tx|goal|mb)$/;
   if (!o || o.app !== KEY || typeof o.items !== 'object') throw Error();
   for (const [k, e] of Object.entries(o.items)) if (ids.test(k) && Array.isArray(e) && Number.isFinite(e[1]) && (e[0] === null || typeof e[0] !== 'object')) ok[k] = [/^(hpw|best|tx|goal)$/.test(k) && e[0] !== null ? Number(e[0]) || 0 : e[0], Math.min(e[1], Date.now())];
   return ok;
@@ -347,13 +411,13 @@ function readProgress(t) {
 function centre() { const t = $('.trail'), e = $('.here')?.closest('li'); if (t && e) t.scrollLeft = e.offsetLeft - (t.clientWidth - e.offsetWidth) / 2; }
 const readBar = () => { const b = $('#read'); if (b) b.style.transform = `scaleX(${Math.min(1, scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight))})`; };
 addEventListener('scroll', readBar, { passive: true });
-function go() { if ($('#won').open && !stepBy[here()]) $('#won').close(); touched = false; if (QZ && QZ.id !== here()) QZ = null; render(); }
+function go() { if ($('#find').open) $('#find').close(); if (here() !== 'trivia') MG = null; if ($('#won').open && !stepBy[here()]) $('#won').close(); touched = false; if (QZ && QZ.id !== here()) QZ = null; render(); }
 addEventListener('hashchange', go);
 
 let draft, saveNow = () => {};
 function editor(x) {
   const c = x.s.challenges[x.i], ta = $('#code'), pre = $('.edit pre'); let free = false;
-  const draw = () => { pre.innerHTML = paint(ta.value, c.k) + '\n '; pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; if (c.k === 'html') preview($('#view'), ta.value); };
+  const draw = () => { pre.innerHTML = paint(ta.value, c.k) + '\n '; pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; if (c.k === 'html') { const o = preview($('#view'), ta.value), css = q => getComputedStyle(o.querySelector(q)); if (touched) c.tests.forEach((t, i) => { let ok = false; try { ok = !!t[1](o, css); } catch {} $('#tests').children[i].className = ok ? 'y' : ''; }); } };
   saveNow = () => { clearTimeout(draft); if (ta.isConnected && get('c:' + x.id) !== ta.value && ta.value !== c.seed) set('c:' + x.id, ta.value); };
   ta.oninput = () => { touched = true; draw(); clearTimeout(draft); draft = setTimeout(saveNow, 500); };
   ta.onblur = () => saveNow();
@@ -387,22 +451,38 @@ async function run() {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, v = b.dataset.v, x = stepBy[here()], z = QZ;
-  if (a === 'skills') { skillTrack = v; render(); centre(); $(`[data-a=skills][data-v=${v}]`).focus(); }
+  if (a === 'stage') { e.preventDefault(); const sc = $('.trail').scrollLeft; openStage = v; render(); $('.trail').scrollLeft = sc; $(`[data-a=stage][data-v=${v}]`).focus({ preventScroll: true }); $('#panel').scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); }
+  else if (a === 'daily') { set('dq:' + day(), v); if (v.endsWith('|0')) { set('tx', (get('tx') || 0) + 3); burst(18); toast('+3 XP'); } render(); }
+  else if (a === 'badge') { const bd = BADGES[v], g = badgeOf(bd); $('#binfo').innerHTML = `<strong>${bd[1]}:</strong> ${bd[2].toLowerCase()}. ${bd[3]() ? 'You have earned this one.' : 'You are at ' + g.join(' of ') + '.'}`; if (bd[3]()) burst(10); }
+  else if (a === 'curf') { curF = v; render(); $(`[data-a=curf][data-v=${v}]`).focus(); }
+  else if (a === 'projf') { projF = v; render(); $(`[data-a=projf][data-v=${v}]`).focus(); }
+  else if (a === 'saved') { libS = !libS; b.setAttribute('aria-pressed', libS); $('#lib').innerHTML = libList(); }
+  else if (a === 'fav') { const on = !get('f:' + v); set('f:' + v, on); b.setAttribute('aria-pressed', on); toast(on ? 'Saved to your library' : 'Removed'); }
+  else if (a === 'half') { z.half = false; z.cut = mix([1, 2, 3]).slice(0, 2); $('.opts').querySelectorAll('button').forEach(o => { o.disabled = z.cut.includes(+o.dataset.v); }); b.remove(); }
+  else if (a === 'card') {
+    const m = MG, n = +v; if (m.sel === n) m.sel = null; else if (m.sel === null) { m.sel = n; m.bad = []; }
+    else { const p = m.cards[m.sel], q = m.cards[n]; if (p[0] === q[0]) { m.got.push(p[0]); m.bad = []; } else m.bad = [m.sel, n]; m.sel = null; }
+    if (m.got.length === 6) { m.end = Math.round((Date.now() - m.t) / 1000); m.best = !get('mb') || m.end < get('mb'); if (m.best) set('mb', m.end); set('tx', (get('tx') || 0) + 6); active(); burst(30); me(); }
+    render(); ($(`[data-a=card][data-v="${v}"]:not([disabled])`) || $('.match button:not([disabled])') || $('[data-v=match]'))?.focus();
+  }
+  else if (a === 'qc') { QC.pick = +v; if (QC.pick === 0) quickWon(x.id); $('#qc').innerHTML = quick(x.id); }
+  else if (a === 'ord') { const i = +v; if (i === QC.got.length) { QC.got.push(i); QC.bad = null; if (QC.got.length === CHECK[x.id].s.length) quickWon(x.id); } else QC.bad = i; $('#qc').innerHTML = quick(x.id); $('#qc button:not([disabled])')?.focus(); }
+  else if (a === 'focus') startFocus(); else if (a === 'unfocus') { clearInterval(fTimer); $('#focus').innerHTML = ''; }
+  else if (a === 'find') openFind();
+  else if (a === 'skills') { openStage = null; skillTrack = v; render(); centre(); $(`[data-a=skills][data-v=${v}]`).focus(); }
   else if (a === 'full') { const on = $('.build .scene').classList.toggle('full'); b.textContent = on ? 'Back to my build' : 'See it finished'; b.setAttribute('aria-pressed', on); }
   else if (a === 'read') { complete(x.id); location.hash = STEPS[STEPS.indexOf(x) + 1].id; }
   else if (a === 'run') run();
   else if (a === 'restart') { const c = x.s.challenges[x.i], t = $('#code'); t.focus(); t.value = c.seed; t.oninput(); clearTimeout(draft); set('c:' + x.id, c.seed); }
   else if (a === 'pick') {
-    z.pick = +v; touched = true; const k = 'w:' + z.list[z.i].slice(0, 2).join('-');
-    if (z.pick === 0) { z.right++; z.run++; if (get(k)) set(k, 0); } else { z.run = 0; set(k, 1); }
-    render(); $('[data-a=nextq]').focus();
+    answer(+v);
   } else if (a === 'nextq') {
-    z.i++; z.pick = null;
+    z.i++; z.pick = null; z.cut = [];
     if (z.i === z.list.length) { if (x) { if (z.right / z.list.length >= .8) complete(x.id); } else { active(); set('tx', (get('tx') || 0) + z.right); if (z.right >= z.list.length * .8) burst(24); me(); if (z.list.length === 10 && z.right > (get('best') || 0)) set('best', z.right); } }
     render(); ($('.opts button') || $('[data-a=requiz]')).focus();
   } else if (a === 'requiz') { if (x) QZ = null; else if (z.id === 'wrong' && !wrongs().length) QZ = null; else startTrivia(z.id); render(); }
-  else if (a === 'leave') { QZ = null; render(); }
-  else if (a === 'trivia') { startTrivia(v); render(); $('.opts button').focus(); }
+  else if (a === 'leave') { QZ = MG = null; render(); }
+  else if (a === 'trivia') { startTrivia(v); render(); ($('.opts button') || $('.match button')).focus(); }
   else if (a === 'reset') { $('#reset').innerHTML = 'Erase all progress, code and links? <button data-a="wipe">Erase everything</button> <button data-a="keep">Keep it</button>'; $('[data-a=keep]').focus(); }
   else if (a === 'keep') { tools(); $('[data-a=copy]').focus(); }
   else if (a === 'copy') { saveNow(); const t = JSON.stringify({ app: KEY, items: S }), no = () => pasteBox(t, 'Copy all of this text:'); if (navigator.clipboard?.writeText) navigator.clipboard.writeText(t).then(() => toast('Progress copied. Paste it with Add progress on your other device.'), no); else no(); }
@@ -414,19 +494,53 @@ document.addEventListener('change', e => {
   const t = e.target, k = t.dataset.c, x = stepBy[here()];
   if (k) {
     set(k, t.checked);
-    if (k.startsWith('t:')) { const n = x.s.project.todo.length, all = [...Array(n)].every((_, i) => get('t:' + x.id + '-' + i)); if (all) complete(x.id); else if (done(x.id)) set('d:' + x.id, false); $('#pst').textContent = all ? 'Finished. Well done.' : ''; }
+    if (k.startsWith('t:')) {
+      const id = k.slice(2, k.lastIndexOf('-')), s = stepBy[id].s, m = s.project.todo.length, n = tasks(s), all = n === m;
+      $(`[data-pm="${id}"]`).style.width = n / m * 100 + '%'; $(`[data-pc="${id}"]`).textContent = n + ' of ' + m;
+      if (all) complete(id); else if (done(id)) { set('d:' + id, false); me(); }
+      if ($('#pst')) $('#pst').textContent = all ? 'Finished. Well done.' : '';
+    } else if (k.startsWith('k:')) { const l = [...document.querySelectorAll('.skills input')], n = l.filter(i => i.checked).length; $('#skn').textContent = n + ' of ' + l.length; $('.skm .meter i').style.width = n / l.length * 100 + '%'; }
   } else if (t.id === 'hpw') { const n = Math.min(80, Math.max(1, Math.round(+t.value) || 10)); set('hpw', n); render(); }
   else if (t.id === 'goal') { set('goal', +t.value); render(); $('#goal').focus(); }
   else if (t.id === 'url') set('u:' + x.id, t.value.trim());
   else if (t.id === 'lt') { libT = t.value; $('#lib').innerHTML = libList(); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'lq') { libQ = e.target.value; $('#lib').innerHTML = libList(); } if (/^(lq|url|hpw)$/.test(e.target.id)) touched = true; });
+document.addEventListener('input', e => { if (e.target.id === 'cq') { curQ = e.target.value; $('#cur').innerHTML = curList(); touched = true; } if (e.target.id === 'lq') { libQ = e.target.value; $('#lib').innerHTML = libList(); } if (/^(lq|url|hpw)$/.test(e.target.id)) touched = true; });
 addEventListener('pagehide', () => saveNow());
 
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ S, QZ, skillTrack, libQ, libT }));
 const boot = d => { if (d?.S) { merge(d.S); QZ = d.QZ; skillTrack = d.skillTrack; libQ = d.libQ; libT = d.libT; } render(); cloud(); };
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+
+// ---------- blueprint: tap a part, and a little depth when the pointer moves ----------
+document.addEventListener('click', e => {
+  const p = e.target.closest('.pc'); if (!p) return;
+  e.preventDefault(); if (!p.closest('.build')) return;
+  part = p.getAttribute('href').slice(1, 4); $('#part').innerHTML = partInfo(); document.querySelectorAll('.build .pc').forEach(q => q.classList.toggle('sel', q === p));
+});
+if (!calm() && matchMedia('(hover:hover)').matches) document.addEventListener('pointermove', e => { const h = e.target.closest?.('.hero'), g = $('.build .scene'); if (!h || !g) return; const r = h.getBoundingClientRect(); g.style.setProperty('--px', ((e.clientX - r.left) / r.width - .5).toFixed(3)); g.style.setProperty('--py', ((e.clientY - r.top) / r.height - .5).toFixed(3)); }, { passive: true });
+
+// ---------- keys: 1 to 4 answer, / or Ctrl K searches ----------
+document.addEventListener('keydown', e => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) { e.preventDefault(); openFind(); }
+  else if (!typing && /^[1-4]$/.test(e.key) && QZ && QZ.pick === null && !$('#find').open) document.querySelectorAll('.quiz .opts button')[e.key - 1]?.click();
+});
+const PLACES = [...NAV.map(n => [n[1], 'Page', '#' + n[0]]), ...STEPS.map(x => [x.title, KIND[x.kind] + ', ' + x.s.title, '#' + x.id]), ...STAGES.flatMap(s => s.res.map(r => [r[0], 'Resource, ' + r[2].toLowerCase(), r[1]]))];
+function openFind() { const d = $('#find'); d.innerHTML = '<label for="fq"><strong>Find anything</strong></label><input id="fq" type="search" autocomplete="off" placeholder="Lesson, challenge, project or resource"><ul class="found"></ul>'; const q = $('#fq'), u = $('.found'); let at = 0;
+  const draw = () => { const w = q.value.toLowerCase().split(/\s+/).filter(Boolean), l = PLACES.filter(p => { const t = (p[0] + ' ' + p[1]).toLowerCase(); return w.every(x => t.includes(x)); }).slice(0, 8); at = Math.max(0, Math.min(at, l.length - 1)); u.innerHTML = l.map((p, i) => `<li><a href="${esc(p[2])}" ${p[2][0] === '#' ? '' : 'target="_blank" rel="noopener"'} class="${i === at ? 'on' : ''}">${esc(p[0])}<small>${esc(p[1])}</small></a></li>`).join('') || '<li>Nothing found. Try a shorter word.</li>'; };
+  q.oninput = () => { at = 0; draw(); }; q.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at += e.key === 'ArrowDown' ? 1 : -1; draw(); } else if (e.key === 'Enter') { e.preventDefault(); u.querySelector('.on')?.click(); } };
+  d.onclick = e => { if (e.target === d || e.target.closest('a')) d.close(); }; draw(); if (!d.open) d.showModal(); q.focus(); }
+
+// ---------- focus timer, keeps running while you move between pages ----------
+let fTimer = 0;
+function startFocus() {
+  clearInterval(fTimer); const end = Date.now() + 25 * 6e4;
+  $('#focus').innerHTML = `${icon('clock')}<strong role="timer">25:00</strong><button data-a="unfocus">Stop</button>`;
+  const f = () => { const s = Math.max(0, Math.round((end - Date.now()) / 1000)); $('#focus strong').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); if (!s) { clearInterval(fTimer); $('#focus').innerHTML = ''; toast('25 minutes done. Take a five-minute break.'); burst(24); } };
+  fTimer = setInterval(f, 1000);
+}
 
 // ---------- light and dark: '' follows the device. Kept per device, not synced ----------
 const THEME = 'codeit-theme', device = matchMedia('(prefers-color-scheme: dark)'), root = document.documentElement;

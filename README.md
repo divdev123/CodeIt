@@ -14,6 +14,7 @@ Open the address it prints. Opening index.html directly works too, but without i
 - index.html: page shell and styles
 - app.js: progress, routing, views, and the challenge runner
 - fullstack.js, engineering.js, business.js: the curriculum. Edit these to change lessons
+- figures.js, checks.js, art.js: lesson exercises, quick checks and matching pairs, pictures
 - pwa.js, sw.js, manifest.webmanifest: installing and offline use
 - vercel.json: security headers
 
