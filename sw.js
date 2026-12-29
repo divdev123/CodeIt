@@ -1,9 +1,11 @@
 // Keeps the app working offline. Online, visitors always get the newest files.
-const CACHE = 'codeit-edda41b062';
+const CACHE = 'codeit-8e4749a40b';
+const MINE = 'codeit-mine'; // this person's next step, for reminders. Kept between versions
+importScripts('/config.js');
 const FILES = ['/', '/app.js', '/mode.js', '/pwa.js', '/config.js', '/account.js', '/privacy.html', '/news.json', '/notify.js', '/art.js', '/figures.js', '/checks.js', '/fullstack.js', '/engineering.js', '/business.js', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== MINE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 
 async function newest(req) { // network first; after 4 seconds use the saved copy
   const cache = await caches.open(CACHE), key = req.mode === 'navigate' ? '/' : req;
@@ -26,11 +28,22 @@ self.addEventListener('fetch', e => {
   else if (/^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) e.respondWith(saved(e.request));
 });
 
-// A notification arrived, even with the app closed. It carries no words: read what is new from our own site.
+// A notification arrived, even with the app closed. It carries no words: ask which kind it is, then find them here.
+const pick = a => a[Math.floor(Math.random() * a.length)];
 self.addEventListener('push', e => e.waitUntil((async () => {
-  let body = 'Open CodeIt to see what is new.';
-  try { body = (await (await fetch('/news.json', { cache: 'no-store' })).json()).new || body; } catch { /* offline: the plain words will do */ }
-  await self.registration.showNotification('New in CodeIt', { body, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', tag: 'codeit-update' });
+  let kind = 'reminder', title, body, tag = 'codeit-reminder';
+  try {
+    const sub = await self.registration.pushManager.getSubscription();
+    const r = await fetch(CODEIT.url + '/rest/v1/rpc/push_kind', { method: 'POST', headers: { apikey: CODEIT.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ address: sub.endpoint }) });
+    if (r.ok) kind = await r.json();
+  } catch { /* offline: treat it as a reminder */ }
+  if (kind === 'news') try { body = (await (await fetch('/news.json', { cache: 'no-store' })).json()).new; title = 'New in CodeIt'; tag = 'codeit-update'; } catch { /* use the reminder words */ }
+  if (!body) {
+    const next = await (await caches.open(MINE)).match('/next').then(r => r && r.json()).catch(() => null);
+    title = pick(['Ready for your next step?', 'Got ten minutes to build?', 'Pick up where you left off']);
+    body = next ? `Next up: ${next.title}. It is worth ${next.xp} XP.` : 'Your next step in CodeIt is waiting.';
+  }
+  await self.registration.showNotification(title, { body, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', tag });
   await self.registration.update().catch(() => {});
 })()));
 self.addEventListener('notificationclick', e => {

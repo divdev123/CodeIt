@@ -1,7 +1,8 @@
 // Sends CodeIt notifications.
 // GET  gives the public key that a browser needs to turn notifications on.
-// POST sends every row of push_sends that is still waiting. It takes no input, so calling it can't send anything else.
-// Messages are empty: the app wakes up and reads what is new from its own site.
+// POST sends the news rows of push_sends that are waiting, and the study reminders that are due.
+// It takes no input, so calling it can't send anything else.
+// Messages are empty: the app wakes up, asks which kind it is and finds the words itself.
 const base = Deno.env.get('SUPABASE_URL')!;
 const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default;
 const cors = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' };
@@ -32,9 +33,7 @@ async function key() {
   return k as { public_key: string; private_jwk: JsonWebKey };
 }
 
-async function send() {
-  const jobs = await db('push_sends?sent_at=is.null', 'PATCH', { sent_at: new Date().toISOString() });
-  if (!jobs.length) return [];
+async function sender() {
   const k = await key();
   const signer = await crypto.subtle.importKey('jwk', k.private_jwk, alg, false, ['sign']);
   const passes = new Map<string, Promise<string>>();
@@ -46,31 +45,47 @@ async function send() {
     })());
     return passes.get(aud)!;
   };
+  // ttl: how long a phone that is off may still receive it, in seconds
+  return async (list: string[], topic: string, ttl: number, n: { delivered: number; removed: number; failed: number }) => {
+    for (let i = 0; i < list.length; i += 100) await Promise.all(list.slice(i, i + 100).map(async (endpoint) => {
+      try {
+        const r = await fetch(endpoint, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+          headers: { Authorization: await pass(new URL(endpoint).origin), TTL: String(ttl), Urgency: 'normal', Topic: topic, 'Content-Length': '0' },
+        });
+        await r.body?.cancel();
+        if (r.ok) n.delivered++;
+        else if (r.status === 404 || r.status === 410) { n.removed++; await db('push_devices?endpoint=eq.' + encodeURIComponent(endpoint), 'DELETE', undefined, 'return=minimal'); }
+        else { n.failed++; console.error('push refused', r.status); }
+      } catch (e) { n.failed++; console.error('push failed', String(e)); }
+    }));
+  };
+}
+
+async function run() {
+  const jobs = await db('push_sends?sent_at=is.null', 'PATCH', { sent_at: new Date().toISOString() });
+  const due = await db('rpc/claim_nudges', 'POST', {}) as string[];
+  if (!jobs.length && !due.length) return [];
+  const send = await sender();
   const report = [];
+  if (due.length) {
+    const n = { delivered: 0, removed: 0, failed: 0 };
+    await send(due, 'codeit-reminder', 7200, n);
+    report.push({ reminders: due.length, ...n });
+  }
   for (const job of jobs) {
     const n = { delivered: 0, removed: 0, failed: 0 };
-    const codes: Record<string, number> = {};
     let after = '';
     for (;;) {
-      const rows = await db(`push_devices?select=endpoint&order=endpoint&limit=100&site=eq.${encodeURIComponent(job.site)}&endpoint=gt.${encodeURIComponent(after)}`) as { endpoint: string }[];
+      const rows = await db(`push_devices?select=endpoint&order=endpoint&limit=500&site=eq.${encodeURIComponent(job.site)}&endpoint=gt.${encodeURIComponent(after)}`) as { endpoint: string }[];
       if (!rows.length) break;
+      const from = after;
       after = rows[rows.length - 1].endpoint;
-      await Promise.all(rows.map(async ({ endpoint }) => {
-        try {
-          const r = await fetch(endpoint, {
-            method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
-            headers: { Authorization: await pass(new URL(endpoint).origin), TTL: '259200', Urgency: 'normal', Topic: 'codeit-update', 'Content-Length': '0' },
-          });
-          await r.body?.cancel();
-          codes[r.status] = (codes[r.status] ?? 0) + 1;
-          if (r.ok) n.delivered++;
-          else if (r.status === 404 || r.status === 410) { n.removed++; await db('push_devices?endpoint=eq.' + encodeURIComponent(endpoint), 'DELETE', undefined, 'return=minimal'); }
-          else n.failed++;
-        } catch { n.failed++; }
-      }));
+      await db(`push_devices?site=eq.${encodeURIComponent(job.site)}&endpoint=gt.${encodeURIComponent(from)}&endpoint=lte.${encodeURIComponent(after)}`, 'PATCH', { kind: 'news' }, 'return=minimal');
+      await send(rows.map((r) => r.endpoint), 'codeit-update', 259200, n);
     }
     await db(`push_sends?id=eq.${job.id}`, 'PATCH', n, 'return=minimal');
-    report.push({ id: job.id, ...n, codes });
+    report.push({ id: job.id, ...n });
   }
   return report;
 }
@@ -78,7 +93,7 @@ async function send() {
 Deno.serve(async (req) => {
   try {
     if (req.method === 'GET') return new Response(JSON.stringify({ key: (await key()).public_key }), { headers: cors });
-    if (req.method === 'POST') return new Response(JSON.stringify(await send()), { headers: cors });
+    if (req.method === 'POST') return new Response(JSON.stringify(await run()), { headers: cors });
     return new Response(null, { status: req.method === 'OPTIONS' ? 204 : 405, headers: cors });
   } catch (e) {
     console.error(e);
