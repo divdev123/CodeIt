@@ -66,7 +66,7 @@
   document.addEventListener('submit', async e => {
     const f = e.target; if (f.id !== 'mailf' && f.id !== 'codef') return;
     e.preventDefault(); const b = f.querySelector('button'), m = f.querySelector('.merr'), i = f.querySelector('input'); m.textContent = ''; b.disabled = true;
-    try { if (f.id === 'mailf') { await sendCode(i.value.trim().toLowerCase()); dialog(); $('#code').focus(); } else await useCode(i.value.replace(/\D/g, '')); }
+    try { if (f.id === 'mailf') { await sendCode(i.value.trim().toLowerCase()); dialog(); $('#mailcode').focus(); } else await useCode(i.value.replace(/\D/g, '')); }
     catch (x) { m.textContent = words(x) || (f.id === 'mailf' ? 'We could not send a code to that address. Check it and try again.' : 'That code is wrong or has expired. Check it, or ask for a new one.'); b.disabled = false; i.focus(); }
   });
 
@@ -106,7 +106,7 @@
 
   // ---------- interface ----------
   const mailForm = () => asked
-    ? `<form id="codef"><p>We sent a code to <strong>${esc(asked.email)}</strong>. It can take a minute, so check your spam folder too.</p><label for="code">Your code</label><div class="row"><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,12}" maxlength="12" required><button class="go">Sign in</button></div><p class="merr" role="alert"></p></form><p><button data-s="again">Use another address or get a new code</button></p>`
+    ? `<form id="codef"><p>We sent a code to <strong>${esc(asked.email)}</strong>. It can take a minute, so check your spam folder too.</p><label for="mailcode">Your code</label><div class="row"><input id="mailcode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,12}" maxlength="12" required><button class="go">Sign in</button></div><p class="merr" role="alert"></p></form><p><button data-s="again">Use another address or get a new code</button></p>`
     : `<form id="mailf">${providers.length ? '<p class="or">or use your email</p>' : ''}<label for="mail">Email address</label><div class="row"><input id="mail" type="email" autocomplete="email" maxlength="200" required><button${providers.length ? '' : ' class="go"'}>Email me a code</button></div><p class="merr" role="alert"></p></form>`;
   const buttons = () => providers.map(p => `<button class="go" data-s="in" data-v="${p}">Continue with ${NAMES[p] || esc(p)}</button>`).join('');
   function draw() {
