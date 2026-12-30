@@ -1,5 +1,5 @@
 // Keeps the app working offline. Online, visitors always get the newest files.
-const CACHE = 'codeit-8e4749a40b';
+const CACHE = 'codeit-423e9bb0e5';
 const MINE = 'codeit-mine'; // this person's next step, for reminders. Kept between versions
 importScripts('/config.js');
 const FILES = ['/', '/app.js', '/mode.js', '/pwa.js', '/config.js', '/account.js', '/privacy.html', '/news.json', '/notify.js', '/art.js', '/figures.js', '/checks.js', '/fullstack.js', '/engineering.js', '/business.js', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png'];
