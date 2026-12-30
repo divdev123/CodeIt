@@ -376,7 +376,7 @@ function stepView(x) {
   if (x.kind === 'p') { const p = s.project; return `<div class="wrap band ${s.track}"><div class="lesson">${head}<h1 style="margin-bottom:16px">${esc(p.t)}</h1><p>${esc(p.d)}</p><p>Build this on your own computer, with your own editor. Tick each task as you finish it.</p><div class="row skm"><span class="meter"><i data-pm="${x.id}" style="width:${tasks(s) / p.todo.length * 100}%"></i></span><strong data-pc="${x.id}">${tasks(s)} of ${p.todo.length}</strong><button data-a="focus">${icon('clock')} Focus for 25 minutes</button></div>${p.todo.map((t, j) => `<label class="ck"><input type="checkbox" data-c="t:${x.id}-${j}" ${get('t:' + x.id + '-' + j) ? 'checked' : ''}>${esc(t)}</label>`).join('')}<p style="margin-top:18px"><strong>Go further:</strong> ${esc(p.stretch)}</p><label for="url"><strong>Link to your work</strong></label><br><input id="url" type="url" placeholder="https://github.com/you/project" style="width:100%;margin-top:6px" value="${esc(get('u:' + x.id) || '')}"><p id="pst" role="status" style="margin-top:12px">${done(x.id) ? 'Finished. Well done.' : ''}</p>${nav(nx)}</div></div>`; }
   const c = s.challenges[x.i], code = get('c:' + x.id) ?? c.s ?? c.seed;
   return `<div class="wrap band ${s.track}" style="max-width:1500px">${head}<div class="lab"><section><h1 style="font-size:28px;margin-bottom:14px">${esc(c.t)}</h1>${md(c.d)}<details><summary><h3>Show a hint</h3></summary><div class="in">${inl(c.hint)}</div></details><details><summary><h3>Show a solution</h3></summary><div class="in"><p>Try for a while first. Then close this and write it yourself.</p><pre tabindex="0"><code>${paint(c.sol, c.k)}</code></pre></div></details></section>
-  <section class="ed"><div class="edit"><pre aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Code editor. Press Escape, then Tab, to leave.">${esc(code)}</textarea></div><div class="row"><button class="go" data-a="run">Run the tests</button><button data-a="restart">Start again</button></div></section>
+  <section class="ed"><div class="edit"><pre aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Code editor. Suggestions appear as you type: Tab picks one, Escape hides them. Press Escape, then Tab, to leave.">${esc(code)}</textarea></div><p class="tip">Suggestions appear as you type. Press <b>Tab</b> or tap one to use it.</p><div class="row"><button class="go" data-a="run">Run the tests</button><button data-a="restart">Start again</button></div></section>
   <section class="out">${c.k === 'html' ? '<h3>Preview</h3><div class="view" id="view"></div>' : ''}<h3>Tests</h3><div id="res" role="status"></div><ul class="tests" id="tests">${c.tests.map(t => `<li class="${done(x.id) ? 'y' : ''}">${inl(t[0])}</li>`).join('')}</ul><div id="extra"></div></section></div>${nav(`<span id="cnx">${done(x.id) ? nx : `<a href="#${next.id}">Skip for now</a>`}</span>`)}</div>`;
 }
 
@@ -420,15 +420,20 @@ function editor(x) {
   const c = x.s.challenges[x.i], ta = $('#code'), pre = $('.edit pre'); let free = false;
   const draw = () => { pre.innerHTML = paint(ta.value, c.k) + '\n '; pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; if (c.k === 'html') { const o = preview($('#view'), ta.value), css = q => getComputedStyle(o.querySelector(q)); if (touched) c.tests.forEach((t, i) => { let ok = false; try { ok = !!t[1](o, css); } catch {} $('#tests').children[i].className = ok ? 'y' : ''; }); } };
   saveNow = () => { clearTimeout(draft); if (ta.isConnected && get('c:' + x.id) !== ta.value && ta.value !== c.seed) set('c:' + x.id, ta.value); };
-  ta.oninput = () => { touched = true; draw(); clearTimeout(draft); draft = setTimeout(saveNow, 500); };
+  const changed = () => { touched = true; draw(); clearTimeout(draft); draft = setTimeout(saveNow, 500); }, hint = suggester(ta, c, changed);
+  ta.oninput = e => { changed(); hint.typed(e); };
   ta.onblur = () => saveNow();
   ta.onscroll = () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; };
   ta.onkeydown = e => {
+    if (hint.key(e)) return;
     const put = t => { e.preventDefault(); ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); };
     if (e.key === 'Escape') { free = true; return; }
     if (e.key === 'Tab' && !free && !e.shiftKey) put('  ');
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
-    else if (e.key === 'Enter' && !e.isComposing) { const l = ta.value.slice(0, ta.selectionStart).split('\n').pop(); put('\n' + l.match(/^\s*/)[0] + (/[{([]\s*$/.test(l) ? '  ' : '')); }
+    else if (e.key === 'Enter' && !e.isComposing) { const l = ta.value.slice(0, ta.selectionStart).split('\n').pop(), rest = ta.value.slice(ta.selectionEnd), pad = l.match(/^\s*/)[0];
+      // between a pair, open a line of its own
+      if ((/<[a-z][^<>]*>$/i.test(l) && rest.startsWith('</')) || (/\{$/.test(l) && rest.startsWith('}'))) { put('\n' + pad + '  \n' + pad); ta.selectionStart = ta.selectionEnd -= pad.length + 1; }
+      else put('\n' + l.match(/^\s*/)[0] + (/[{([]\s*$/.test(l) ? '  ' : '')); }
     if (e.key !== 'Shift') free = false;
   };
   draw();
