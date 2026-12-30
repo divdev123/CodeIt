@@ -56,11 +56,11 @@
   document.addEventListener('visibilitychange', () => active(!document.hidden));
   if (able || apple) bell.hidden = false;
 
-  // In the installed app, offer once with a card that can be closed for good.
+  // Ask on the dashboard, once they have the app or have finished a step. "No thanks" closes it for good.
   const card = () => {
     const at = document.querySelector('.hero');
-    if (!at || on || !able || !installed || Notification.permission !== 'default' || flag(NO) || document.querySelector('#hear')) return;
-    at.insertAdjacentHTML('afterend', '<div class="soft" id="hear"><div class="wrap row sp"><p><strong>Get a nudge when you have been away.</strong> You also hear about new lessons.</p><span class="row"><button data-h="on">Turn on notifications</button><button data-h="no">No thanks</button></span></div></div>');
+    if (!at || on || !able || !(installed || STEPS.some(x => done(x.id))) || Notification.permission !== 'default' || flag(NO) || document.querySelector('#hear')) return;
+    at.insertAdjacentHTML('beforebegin', '<div class="soft" id="hear"><div class="wrap row sp"><p><strong>Can we send you study reminders?</strong> Only when you have been away, plus news of new lessons.</p><span class="row"><button class="go" data-h="on">Turn on notifications</button><button data-h="no">No thanks</button></span></div></div>');
   };
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-h]'); if (!b) return;
