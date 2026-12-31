@@ -58,7 +58,7 @@
 
   // Ask on the dashboard, once they have the app or have finished a step. "No thanks" closes it for good.
   const card = () => {
-    const at = document.querySelector('.hero');
+    const at = document.querySelector('.land') || document.querySelector('.hero');
     if (!at || on || !able || !(installed || STEPS.some(x => done(x.id))) || Notification.permission !== 'default' || flag(NO) || document.querySelector('#hear')) return;
     at.insertAdjacentHTML('beforebegin', '<div class="soft" id="hear"><div class="wrap row sp"><p><strong>Can we send you study reminders?</strong> Only when you have been away, plus news of new lessons.</p><span class="row"><button class="go" data-h="on">Turn on notifications</button><button data-h="no">No thanks</button></span></div></div>');
   };

@@ -271,7 +271,7 @@ function dashboard() {
   const mine = STAGES.filter(s => s.track === skillTrack), open = mine.find(s => s.id === openStage) || (n && mine.includes(n.s) ? n.s : mine[0]);
   const kn = mine.flatMap(s => s.skills.map((_, i) => get('k:' + s.id + '-' + i) ?? built(s) === 1));
   const today = get('day:' + day()) || 0, goal = get('goal') || 3, [lv, into] = level(), st = streak(), parts = STAGES.filter(s => built(s) === 1).length;
-  return `<div class="hero deep"><div class="wrap"><div><h1>${got ? 'Welcome back. Let\u2019s build.' : 'Learn to build it, then learn to sell it.'}</h1>
+  return LAND.top() + `<div class="hero deep"><div class="wrap"><div><h1>${got ? 'Welcome back. Let\u2019s build.' : 'Learn to build it, then learn to sell it.'}</h1>
     ${n ? `<div class="next"><h3>${esc(n.title)}</h3><p>${got ? 'Your next step' : 'Your first step'}: a ${KIND[n.kind].toLowerCase()} in ${esc(n.s.title)}, worth ${XP[n.kind]} XP</p><a class="btn big go" href="#${n.id}">${got ? 'Continue' : 'Start learning'}</a></div>` : '<div class="next"><h3>You finished every step.</h3><p>Now keep your product alive. That is the real course.</p></div>'}</div>
     <figure class="build">${scene(STAGES, s => [built(s), n && n.s === s])}<figcaption><div id="part" role="status">${partInfo(parts)}</div><button data-a="full" aria-pressed="false">See it finished</button></figcaption></figure></div></div>
   <div class="soft"><div class="wrap band today">
@@ -285,7 +285,7 @@ function dashboard() {
     ${stagePanel(open)}</div></div><div class="wrap band ${skillTrack}">
     <h2>What you will be able to do</h2><p>Finishing a stage ticks its skills. Tick one yourself if you already have it.</p><div class="row skm"><span class="meter"><i style="width:${kn.filter(Boolean).length / kn.length * 100}%"></i></span><strong id="skn">${kn.filter(Boolean).length} of ${kn.length}</strong></div>
     <div class="skills">${STAGES.filter(s => s.track === skillTrack).map(s => { const all = built(s) === 1; return `<div><h3><a href="#${s.id}-l1">${esc(s.title)}</a></h3>${s.skills.map((k, i) => { const id = 'k:' + s.id + '-' + i; return `<label class="ck"><input type="checkbox" data-c="${id}" ${get(id) ?? all ? 'checked' : ''}>${esc(k)}</label>`; }).join('')}</div>`; }).join('')}</div></div>
-  <div class="soft"><div class="wrap band"><h2>Badges</h2><p id="binfo" role="status">Tap a badge to see how to earn it. ${BADGES.filter(b => b[3]()).length} of ${BADGES.length} earned</p><ul class="badges">${BADGES.map(b => { const d = b[3](); return `<li class="${d ? 'd' : ''}"><button data-a="badge" data-v="${BADGES.indexOf(b)}"><span>${icon(b[0])}</span><h3>${b[1]}</h3><small>${d ? 'Earned' : badgeOf(b).join(' of ')}</small></button></li>`; }).join('')}</ul></div></div>`;
+  <div class="soft"><div class="wrap band"><h2>Badges</h2><p id="binfo" role="status">Tap a badge to see how to earn it. ${BADGES.filter(b => b[3]()).length} of ${BADGES.length} earned</p><ul class="badges">${BADGES.map(b => { const d = b[3](); return `<li class="${d ? 'd' : ''}"><button data-a="badge" data-v="${BADGES.indexOf(b)}"><span>${icon(b[0])}</span><h3>${b[1]}</h3><small>${d ? 'Earned' : badgeOf(b).join(' of ')}</small></button></li>`; }).join('')}</ul></div></div>` + LAND.stages();
 }
 const chips = (name, now, list) => `<div class="tabs fs">${list.map(([v, t]) => `<button data-a="${name}" data-v="${v}" aria-pressed="${v === now}">${t}</button>`).join('')}</div>`;
 const state = s => { const g = built(s); return g === 1 ? 'done' : g ? 'doing' : 'todo'; };
